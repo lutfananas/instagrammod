@@ -75,8 +75,19 @@ PRESET="$ASSETS/Affan-Backup-V10 (1).json"
 for f in "$SEMI" "$XBOLD" "$EMOJI" "$PRESET"; do [ -s "$f" ] || { echo "missing asset: $f"; exit 1; }; done
 python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$PRESET"
 
+echo "== patch resources (orange accent, iOS push parallax)"
+R=$WORK/res && rm -rf "$R" && mkdir -p "$R"
+unzip -q -o "$SRC_APK" resources.arsc res/anim/igds_fragment_slide_left_exit.xml \
+  res/anim/igds_fragment_slide_right_enter.xml -d "$R"
+python3 "$REPO/tools/patch_resources.py" arsc-recolor "$R/resources.arsc" "$R/resources.out.arsc"
+python3 "$REPO/tools/patch_resources.py" xml-fraction "$R/res/anim/igds_fragment_slide_left_exit.xml" "$R/left_exit.xml" -0.1 -0.3
+python3 "$REPO/tools/patch_resources.py" xml-fraction "$R/res/anim/igds_fragment_slide_right_enter.xml" "$R/right_enter.xml" -0.1 -0.3
+
 python3 "$REPO/tools/assemble_apk.py" --src "$SRC_APK" --out "$WORK/unsigned.apk" \
   "${REPL[@]}" \
+  --replace "resources.arsc=$R/resources.out.arsc" \
+  --replace "res/anim/igds_fragment_slide_left_exit.xml=$R/left_exit.xml" \
+  --replace "res/anim/igds_fragment_slide_right_enter.xml=$R/right_enter.xml" \
   --replace "res/font/IGUIBetav9_Regular.ttf=$SEMI" \
   --replace "res/font/IGUIBetav9_SemiBold.ttf=$SEMI" \
   --replace "res/font/IGUIBetav9_Bold.ttf=$XBOLD" \
