@@ -20,18 +20,24 @@ tanpa uninstall dan login tetap tersimpan.
 | Lebar maks foto | `X/0HFx.A03` | dari MobileConfig (biasanya 1080) | minimal 1440 (maks yang disimpan IG) |
 | Bitrate video transcoder utama | `X/0gNZ.A00` | dari server (target × 0.85) | min(max(target, lebar×tinggi×10), 50 Mbps) ≈ 20,7 Mbps di 1080×1920 |
 | Encoder video/avc lain (kamera/story) | `X/0J9I.A13` | dari server | minimal 16 Mbps |
-| Sudut foto/video membulat | `MediaFrameLayout` ctor + `A01()` | 6dp, hanya di layar besar (flag `X/01pA.A00`) | 16dp di semua perangkat (layar yang dikecualikan IG tetap lewat `A02()`) |
 | Hook startup | `Ig4aAppComponentFactory.instantiateApplication` | — | daftar `com.ios27.IosBoot` |
 
 `Application.onCreate` IG sudah dikonversi ke native oleh InstaZen, jadi hook dipasang di
 `AppComponentFactory` (masih smali biasa).
 
-Patch resource (`tools/patch_resources.py`, ukuran file tidak berubah, resources.arsc tidak di-rebuild):
-- **Aksen oranye** (`#FF7A30`, dari desain referensi): `#0095F6` → `#FF7A30` persis; warna lain di rentang
-  biru–indigo (hue 195–250°, saturasi ≥ 45%) digeser hue-nya ke oranye dengan terang/saturasi tetap.
-  Termasuk tombol Follow/primary (`emphasized_action_color` → `badge_color`), link, badge verified
-  (`igds_color_list_badge`), palet `igds_prism_blue_*`/`igds_prism_indigo_*`. 123 dari 779 nilai warna.
-- **Transisi push ala iOS**: layar belakang bergeser -30% (sebelumnya -10%) saat buka/kembali halaman.
+Patch resource (`tools/patch_resources.py`, ukuran file tidak berubah, resources.arsc tidak di-rebuild),
+tema **iOS 27 murni**:
+- **Palet sistem iOS** (467 dari 779 nilai warna):
+  - Biru IG `#0095F6` → systemBlue `#007AFF` (tombol Follow/primary, link, badge verified);
+    palet biru/indigo lain digeser ke hue systemBlue dengan terang/saturasi tetap.
+  - Abu-abu IG (termasuk palet "prism" yang kebiruan, mis. `#F3F5F7`, `#25292E`) → rangkaian
+    systemGray iOS terdekat (`#F2F2F7`, `#E5E5EA`, `#D1D1D6`, `#8E8E93`, `#1C1C1E`, `#2C2C2E`, …).
+  - Permukaan gelap `#0C1014` → hitam murni `#000000` seperti mode gelap iOS.
+  - Merah like/error → systemRed `#FF3B30`, hijau → systemGreen `#34C759`.
+- **Transisi push iOS**: layar belakang bergeser -30% (IG: -10%).
+- **Animasi alert iOS**: dialog muncul mengecil dari 1.15× ke 1× sambil fade-in, hilang dengan fade saja
+  (IG/Material: membesar dari 0.9×).
+- Foto/video tetap full-bleed seperti IG di iPhone.
 
 Modul `src/com/ios27/IosBoot.java` (dex baru `classes26.dex`):
 - Mengganti `Typeface.DEFAULT/SANS_SERIF/DEFAULT_BOLD`, `sDefaults`, `sSystemFontMap`
@@ -76,8 +82,7 @@ kalau versi InstaZen berbeda, script berhenti, tidak menebak.
   bitrate-nya.
 - Hanya font Semibold & Extra Bold yang tersedia, jadi teks biasa memakai Semibold.
   Tambahkan SF regular kalau ingin lebih mirip iOS.
-- Tata letak (posisi tombol, grid profil, kartu statistik seperti desain referensi) tetap milik IG:
-  layar feed/profil dibangun di kode IG dan sebagian dikirim server, jadi tidak bisa disusun ulang.
-  Tombol IGDS digambar di kode, jadi bentuknya tidak bisa diubah jadi pill lewat resource.
+- Tata letak (posisi tombol, grid profil) tetap milik IG: layar feed/profil dibangun di kode IG dan
+  sebagian dikirim server. Warna yang di-hardcode di kode IG (bukan resource) tidak ikut berubah.
 - Ini bukan port UI iOS: tata letak tetap milik IG Android; nuansa iOS datang dari font,
   emoji, preset config, dan fitur Liquid Glass InstaZen.

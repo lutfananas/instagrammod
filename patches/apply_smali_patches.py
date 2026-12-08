@@ -182,45 +182,6 @@ PATCHES = [
     const-string v1, "color-format"
 """,
     ),
-    # ------------------------------------------------------------------ LAYOUT
-    # 8) Rounded media (feed posts, carousels, previews). IG already has a rounded-clip
-    #    path in MediaFrameLayout but only enables it (6dp) on large screens via
-    #    X/01pA.A00. Enable it everywhere with a 16dp radius; surfaces that IG excludes
-    #    still call MediaFrameLayout.A02() which turns the clip off.
-    dict(
-        file="smali_classes2/com/instagram/ui/widget/framelayout/MediaFrameLayout.smali",
-        old="""    sget-boolean v0, LX/01pA;->A00:Z
-
-    if-eqz v0, :cond_0
-
-    const/high16 v0, 0x40c00000    # 6.0f
-""",
-        new="""    # ios27mod: rounded media on every device, 16dp
-    const/high16 v0, 0x41800000    # 16.0f
-""",
-    ),
-    dict(
-        file="smali_classes2/com/instagram/ui/widget/framelayout/MediaFrameLayout.smali",
-        old="""    invoke-static {}, LX/01pA;->A04()Z
-
-    move-result v0
-
-    if-eqz v0, :cond_0
-
-    const/4 v1, 0x1
-
-    iput-boolean v1, p0, Lcom/instagram/ui/widget/framelayout/MediaFrameLayout;->A04:Z
-""",
-        new="""    # ios27mod: keep the rounded clip on (was: large-screen only)
-    const/4 v0, 0x1
-
-    if-eqz v0, :cond_0
-
-    const/4 v1, 0x1
-
-    iput-boolean v1, p0, Lcom/instagram/ui/widget/framelayout/MediaFrameLayout;->A04:Z
-""",
-    ),
     # ------------------------------------------------------------------ BOOT HOOK
     # 7) Application.onCreate is native (InstaZen dex2c), so hook the
     #    AppComponentFactory right after the Application object is created.

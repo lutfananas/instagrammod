@@ -75,19 +75,27 @@ PRESET="$ASSETS/Affan-Backup-V10 (1).json"
 for f in "$SEMI" "$XBOLD" "$EMOJI" "$PRESET"; do [ -s "$f" ] || { echo "missing asset: $f"; exit 1; }; done
 python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$PRESET"
 
-echo "== patch resources (orange accent, iOS push parallax)"
+echo "== patch resources (iOS 27 system palette, push parallax, alert animation)"
 R=$WORK/res && rm -rf "$R" && mkdir -p "$R"
-unzip -q -o "$SRC_APK" resources.arsc res/anim/igds_fragment_slide_left_exit.xml \
-  res/anim/igds_fragment_slide_right_enter.xml -d "$R"
-python3 "$REPO/tools/patch_resources.py" arsc-recolor "$R/resources.arsc" "$R/resources.out.arsc"
-python3 "$REPO/tools/patch_resources.py" xml-fraction "$R/res/anim/igds_fragment_slide_left_exit.xml" "$R/left_exit.xml" -0.1 -0.3
-python3 "$REPO/tools/patch_resources.py" xml-fraction "$R/res/anim/igds_fragment_slide_right_enter.xml" "$R/right_enter.xml" -0.1 -0.3
+A=res/anim
+unzip -q -o "$SRC_APK" resources.arsc $A/igds_fragment_slide_left_exit.xml \
+  $A/igds_fragment_slide_right_enter.xml $A/dialog_enter.xml $A/dialog_exit.xml -d "$R"
+PR="python3 $REPO/tools/patch_resources.py"
+$PR arsc-recolor "$R/resources.arsc" "$R/resources.out.arsc"
+# iOS navigation push: the covered screen slides 30% (IG: 10%).
+$PR xml-value "$R/$A/igds_fragment_slide_left_exit.xml" "$R/left_exit.xml" fraction -0.1 -0.3 1
+$PR xml-value "$R/$A/igds_fragment_slide_right_enter.xml" "$R/right_enter.xml" fraction -0.1 -0.3 1
+# iOS alert: appear by scaling down from 1.15, disappear with a pure fade.
+$PR xml-value "$R/$A/dialog_enter.xml" "$R/dialog_enter.xml" float 0.9 1.15 2
+$PR xml-value "$R/$A/dialog_exit.xml" "$R/dialog_exit.xml" float 0.9 1.0 2
 
 python3 "$REPO/tools/assemble_apk.py" --src "$SRC_APK" --out "$WORK/unsigned.apk" \
   "${REPL[@]}" \
   --replace "resources.arsc=$R/resources.out.arsc" \
   --replace "res/anim/igds_fragment_slide_left_exit.xml=$R/left_exit.xml" \
   --replace "res/anim/igds_fragment_slide_right_enter.xml=$R/right_enter.xml" \
+  --replace "res/anim/dialog_enter.xml=$R/dialog_enter.xml" \
+  --replace "res/anim/dialog_exit.xml=$R/dialog_exit.xml" \
   --replace "res/font/IGUIBetav9_Regular.ttf=$SEMI" \
   --replace "res/font/IGUIBetav9_SemiBold.ttf=$SEMI" \
   --replace "res/font/IGUIBetav9_Bold.ttf=$XBOLD" \

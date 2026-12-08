@@ -3,24 +3,47 @@
 
   patch_resources.py arsc-recolor <resources.arsc> <out>
       Walks every ResTable_type chunk (simple, complex/style and compact entries) and
-      recolors Instagram's brand blue / indigo palette to the iOS27 orange accent.
+      maps Instagram's palette to the iOS 27 system palette (blue, red, green, grays).
 
-  patch_resources.py xml-fraction <in.xml> <out.xml> <old> <new>
-      Replaces one TYPE_FRACTION attribute value (e.g. -0.1 -> -0.3, "%p" kept) in a
-      compiled XML file. Fails unless exactly one value matches.
+  patch_resources.py xml-value <in.xml> <out.xml> fraction|float <old> <new> <count>
+      Replaces TYPE_FRACTION ("%p") or TYPE_FLOAT attribute values in a compiled XML
+      file. Fails unless exactly <count> values match.
 """
 import colorsys
 import struct
 import sys
 
-ACCENT = 0xFF7A30                      # orange from the reference design
-EXACT = {0x0095F6: ACCENT}            # IG primary blue (badge_color / emphasized action)
-HUE_MIN, HUE_MAX = 195.0, 250.0       # blue..indigo range that gets shifted
-SAT_MIN = 0.45
-TARGET_HUE = colorsys.rgb_to_hls(0xFF / 255, 0x7A / 255, 0x30 / 255)[0]
-
+# iOS 27 system palette (UIKit dynamic colors, light-mode values).
+IOS_BLUE = 0x007AFF
+IOS_RED = 0xFF3B30
+IOS_GREEN = 0x34C759
+# systemGray..systemGray6 (light + dark) plus black/white, used to snap IG's
+# blue-tinted "prism" neutrals to Apple's neutral ramp.
+IOS_GRAYS = [0x000000, 0x1C1C1E, 0x2C2C2E, 0x3A3A3C, 0x48484A, 0x636366, 0x8E8E93,
+             0xAEAEB2, 0xC7C7CC, 0xD1D1D6, 0xE5E5EA, 0xF2F2F7, 0xFFFFFF]
+EXACT = {
+    0x0095F6: IOS_BLUE,   # IG primary blue: badge_color / Follow / emphasized action
+    0x0C1014: 0x000000,   # IG prism dark surface -> iOS pure black
+    0xFF3040: IOS_RED,    # IG like / error red
+    0xED4956: IOS_RED,
+    0x1CD14F: IOS_GREEN,
+    0x1CD164: IOS_GREEN,
+}
 COLOR_TYPES = (0x1C, 0x1D, 0x1E, 0x1F)  # ARGB8, RGB8, ARGB4, RGB4
+TYPE_FLOAT = 0x04
 TYPE_FRACTION = 0x06
+
+
+def _hls(rgb):
+    return colorsys.rgb_to_hls((rgb >> 16) / 255, ((rgb >> 8) & 0xFF) / 255, (rgb & 0xFF) / 255)
+
+
+def _pack(r, g, b):
+    return (round(r * 255) << 16) | (round(g * 255) << 8) | round(b * 255)
+
+
+IOS_BLUE_HUE = _hls(IOS_BLUE)[0]
+GRAY_L = [(_hls(c)[1], c) for c in IOS_GRAYS]
 
 
 def recolor(argb):
@@ -29,12 +52,21 @@ def recolor(argb):
         return argb
     if rgb in EXACT:
         return (a << 24) | EXACT[rgb]
-    r, g, b = (rgb >> 16) / 255, ((rgb >> 8) & 0xFF) / 255, (rgb & 0xFF) / 255
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    if not (HUE_MIN <= h * 360 <= HUE_MAX and s >= SAT_MIN and 0.12 <= l <= 0.92):
+    r8, g8, b8 = rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF
+    h, l, s = _hls(rgb)
+    hue = h * 360
+    chroma = max(r8, g8, b8) - min(r8, g8, b8)
+    if chroma <= 24 and rgb not in (0x000000, 0xFFFFFF):
+        new = min(GRAY_L, key=lambda t: abs(t[0] - l))[1]
+    elif 195.0 <= hue <= 250.0 and s >= 0.45 and 0.12 <= l <= 0.92:
+        new = _pack(*colorsys.hls_to_rgb(IOS_BLUE_HUE, l, s))
+    elif (hue >= 345.0 or hue <= 8.0) and s >= 0.6 and 0.40 <= l <= 0.65:
+        new = IOS_RED
+    elif 125.0 <= hue <= 160.0 and s >= 0.5 and 0.35 <= l <= 0.60:
+        new = IOS_GREEN
+    else:
         return argb
-    r, g, b = colorsys.hls_to_rgb(TARGET_HUE, l, s)
-    return (a << 24) | (round(r * 255) << 16) | (round(g * 255) << 8) | round(b * 255)
+    return (a << 24) | new
 
 
 class Stats:
@@ -123,22 +155,31 @@ def enc_fraction(v, parent=True):
     return ((mant & 0xFFFFFF) << 8) | (3 << 4) | (1 if parent else 0)
 
 
-def xml_fraction(src, dst, old, new):
+def xml_value(src, dst, kind, old, new, expect):
+    """Replace every Res_value of `kind` (fraction|float) equal to old with new."""
+    if kind == "fraction":
+        vt, eo, en = TYPE_FRACTION, enc_fraction(old), enc_fraction(new)
+    elif kind == "float":
+        vt = TYPE_FLOAT
+        eo = struct.unpack("<I", struct.pack("<f", old))[0]
+        en = struct.unpack("<I", struct.pack("<f", new))[0]
+    else:
+        sys.exit(f"unknown kind {kind}")
     buf = bytearray(open(src, "rb").read())
-    want = struct.pack("<HBBI", 8, 0, TYPE_FRACTION, enc_fraction(old))
+    want = struct.pack("<HBBI", 8, 0, vt, eo)
     n = buf.count(want)
-    if n != 1:
-        sys.exit(f"{src}: expected one fraction {old}, found {n}")
-    i = buf.find(want)
-    struct.pack_into("<I", buf, i + 4, enc_fraction(new))
+    if n != expect:
+        sys.exit(f"{src}: expected {expect} x {kind} {old}, found {n}")
+    buf = buf.replace(want, struct.pack("<HBBI", 8, 0, vt, en))
     open(dst, "wb").write(buf)
-    print(f"{src}: fraction {old} -> {new}")
+    print(f"{src}: {n} x {kind} {old} -> {new}")
 
 
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "arsc-recolor":
         arsc_recolor(sys.argv[2], sys.argv[3])
-    elif len(sys.argv) == 6 and sys.argv[1] == "xml-fraction":
-        xml_fraction(sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5]))
+    elif len(sys.argv) == 8 and sys.argv[1] == "xml-value":
+        xml_value(sys.argv[2], sys.argv[3], sys.argv[4], float(sys.argv[5]), float(sys.argv[6]),
+                  int(sys.argv[7]))
     else:
         sys.exit(__doc__)
